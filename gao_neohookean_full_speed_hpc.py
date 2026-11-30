@@ -1,6 +1,6 @@
 from nutils.mesh import gmsh
 from nutils import cli, export, function
-from nutils.solver import System, LinesearchNewton
+from nutils.solver import System, LinesearchNewton, SolverError
 from nutils.SI import Length, Density, Viscosity, Velocity, Time, Pressure, Acceleration
 from nutils.expression_v2 import Namespace
 from collections import defaultdict, deque
@@ -1723,6 +1723,64 @@ class Dynamic:
         aδt2  = a0dt2 + δaδt2
         return uδt / self.timestep, aδt2 / self.timestep**2
 
+@dataclass(frozen=True)
+class ResidualBacktracking:
+    """Armijo backtracking on the squared residual for Newton recovery."""
+
+    min_relaxation: float = 1e-8
+
+    def __call__(self, res0, dres0, res1, dres1):
+        before = res0 @ res0
+        after = res1 @ res1
+        slope = 2 * (res0 @ dres0)
+        if numpy.isfinite(after) and slope < 0 and after < before + 1e-4 * slope:
+            # Restart the line search at a full update for each new direction.
+            return 1 / self.min_relaxation, True
+        return .5, False
+
+
+def solve_timestep(system, cons, predicted, previous, step, time_s):
+    solve_options = dict(constrain=cons, tol=1e-9, maxiter=50)
+    try:
+        return system.solve(arguments=predicted, method=LinesearchNewton(), **solve_options)
+    except SolverError as error:
+        log.warning(f'[NEWTON RETRY] step={step} predictor failed: {error}')
+
+    # Keep the advanced Newmark histories and constraint values. Reuse only
+    # the previous solved coefficients to start the nonlinear iteration.
+    restart = dict(predicted)
+    restart.update((name, previous[name]) for name in system.trials if name in previous)
+    strategy = ResidualBacktracking()
+    recovery = LinesearchNewton(strategy=strategy, failrelax=strategy.min_relaxation)
+
+    try:
+        try:
+            result = system.solve(arguments=restart, method=recovery, **solve_options)
+        except SolverError as error:
+            fluid_gamma = predicted.get('fluid_gamma', 1.0)
+            if fluid_gamma == 1.0:
+                raise
+            log.warning(f'[NEWTON RETRY] step={step} previous-state guess failed: {error}')
+            log.info(f'[NEWTON RETRY] step={step} building a backward Euler fluid guess')
+            guess = system.solve(arguments=dict(restart, fluid_gamma=1.0), method=recovery, **solve_options)
+            # Only the final solve at the scheduled Newmark weight advances time.
+            result = system.solve(arguments=dict(guess, fluid_gamma=fluid_gamma), method=recovery, **solve_options)
+    except SolverError:
+        failed_inputs = Path(f'newton_failure_step_{step:06d}.npz')
+        fields = {f'arg__{name}': value for name, value in predicted.items()}
+        fields.update((f'constraint__{name}', value) for name, value in cons.items())
+        try:
+            numpy.savez_compressed(failed_inputs, step=step, time_s=time_s, **fields)
+        except OSError as error:
+            log.warning(f'[NEWTON RETRY] could not write {failed_inputs}: {error}')
+        else:
+            log.info(f'[NEWTON RETRY] wrote {failed_inputs} for diagnosis')
+        raise
+
+    log.info(f'[NEWTON RETRY] step={step} converged with the scheduled time integration')
+    return result
+
+
 def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Optional[Fluid] = Fluid(), dynamic: Optional[Dynamic] = Dynamic()):
 # Initialize the simulation, mesh, and reference geometry____________________________________________________________________________________________________________________________________________________________________
     assert solid or fluid, 'nothing to compute'
@@ -1957,6 +2015,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
 #Time integration and solve_________________________________________________________________________________________________________________________________________________________________________________________________
     
     for istep, t in enumerate(log.iter.fraction('timestep', dynamic.times) if dynamic else [Time.wrap(float('inf'))], start=1):
+        previous_args = args
         
         if has_remeshed and 'dm' in args:
             dm_n = args['dm'].copy()
@@ -2003,7 +2062,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
 
         # Solve nonlinear system
         try:
-            args = system.solve(constrain=cons, arguments=args, tol=1e-9, maxiter=50, method=LinesearchNewton())
+            args = solve_timestep(system, cons, args, previous_args, istep, float(t / 's'))
             if not has_remeshed and istep <= 10:
                 Ru = numpy.asarray(function.eval(res_fluid_mom_old.derivative('utest'), arguments=args), dtype=float).reshape(-1)
                 Rlift = numpy.asarray(function.eval(res_d_fluid_lift.derivative('dtest'), arguments=args), dtype=float).reshape(-1)
