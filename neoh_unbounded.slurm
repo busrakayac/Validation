@@ -33,4 +33,4 @@ echo "Running from: $(pwd)"
 git rev-parse --short HEAD
 readlink -f gao_optimized.py
 
-srun python -u gao_neohookean_full_speed_hpc.py main
+srun python -u gao_neohookean_full_speed_hpc.py main dynamic=endtime=0.045s
