@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=optimized
+#SBATCH --job-name=steady
 #SBATCH --output=output_%j.txt
 #SBATCH --error=error_%j.txt
 #SBATCH --nodes=1
