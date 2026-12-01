@@ -2010,7 +2010,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
     # Remeshing control
     # Trigger remeshing when the minimum Jacobian of the fluid mesh drops below this threshold (relative to a perfect element = 1).
     enable_remeshing = True
-    remesh_J_threshold = float(os.environ.get('REMESH_J_THRESHOLD', '0.5'))
+    remesh_J_threshold = float(os.environ.get('REMESH_J_THRESHOLD', '0.7'))
     log.info(f'Remeshing threshold: Jf_min < {remesh_J_threshold}')
     #remesh_J_threshold = 0.6
     predictor_J_safety = 0.4
