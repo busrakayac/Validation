@@ -19,7 +19,7 @@ source ~/myenv/bin/activate
 
 BASE=/scratch-shared/20236379/Gao
 
-THRESHOLDS=(0.4 0.5 0.6 0.7)
+THRESHOLDS=(0.7)
 THRESHOLD=${THRESHOLDS[$SLURM_ARRAY_TASK_ID]}
 
 export REMESH_J_THRESHOLD=$THRESHOLD
