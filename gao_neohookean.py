@@ -1613,7 +1613,8 @@ class Dynamic:
 
     timestep: Time = Time('0.05ms') # simulation time step size
     endtime: Time = Time('4s') # total duration of the simulation
-    init: Time = Time('.1s') # duration of the ramp-up phase
+    #init: Time = Time('.1s') # duration of the ramp-up phase
+    init: Time = Time(os.environ.get('RAMP_INIT', '0.1s'))
     window: Time = Time('1s') # sliding window length for time series plots
     gamma: float = .5
     beta: float = .25
@@ -1723,6 +1724,8 @@ class Dynamic:
 def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Optional[Fluid] = Fluid(), dynamic: Optional[Dynamic] = Dynamic()):
 # Initialize the simulation, mesh, and reference geometry____________________________________________________________________________________________________________________________________________________________________
     assert solid or fluid, 'nothing to compute'
+    if dynamic:
+        log.info(f'Ramp-up duration: {dynamic.init}')
 
     if fluid:
         log.info('Re:', fluid.reynolds(domain.cylinder_radius))
@@ -1926,7 +1929,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
     # Remeshing control
     # Trigger remeshing when the minimum Jacobian of the fluid mesh drops below this threshold (relative to a perfect element = 1).
     enable_remeshing = True
-    remesh_J_threshold = float(os.environ.get('REMESH_J_THRESHOLD', '0.7'))
+    remesh_J_threshold = float(os.environ.get('REMESH_J_THRESHOLD', '0.5'))
     log.info(f'Remeshing threshold: Jf_min < {remesh_J_threshold}')
     #remesh_J_threshold = 0.6
     predictor_J_safety = 0.4
