@@ -1564,7 +1564,7 @@ def remesh_diagnostics(current_t_s, remesh_count, Jf_old, Jf_new, old_fluid_bezi
 class Domain:
     channel_length: Length = Length('0.0006m')
     cylinder_radius: Length = Length('0.00003m')
-    elemsize: Length = Length('0.000012m')
+    elemsize: Length = Length(os.environ.get('MESH_SIZE', '0.000012m'))
     coarsening: float = 4.
 
     def generate_mesh(self):
@@ -1611,10 +1611,11 @@ class Fluid:
 class Dynamic:
     '''Parameters relating to time dependence.'''
 
-    timestep: Time = Time('0.05ms') # simulation time step size
+    #timestep: Time = Time('0.05ms') # simulation time step size
+    timestep: Time = Time(os.environ.get('TIME_STEP', '0.05ms'))
     endtime: Time = Time('4s') # total duration of the simulation
     #init: Time = Time('.1s') # duration of the ramp-up phase
-    init: Time = Time(os.environ.get('RAMP_INIT', '0.1s'))
+    init: Time = Time(os.environ.get('RAMP_INIT', '0.01s'))
     window: Time = Time('1s') # sliding window length for time series plots
     gamma: float = .5
     beta: float = .25
