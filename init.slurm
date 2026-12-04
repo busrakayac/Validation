@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=gao_init
+#SBATCH --job-name=init
 #SBATCH --output=init_output_%A_%a.txt
 #SBATCH --error=init_error_%A_%a.txt
 #SBATCH --nodes=1
@@ -8,7 +8,7 @@
 #SBATCH --time=120:00:00
 #SBATCH --mem=64G
 #SBATCH --partition=tue.default.q
-#SBATCH --array=0-3%4
+#SBATCH --array=0-1%2
 
 module purge
 module load Umbrella/2024
@@ -19,11 +19,13 @@ source ~/myenv/bin/activate
 
 BASE=/scratch-shared/20236379/Gao
 
-INITS=(0.1 0.01 0.001 0.0001)
+INITS=(0.0075 0.005)
 INIT=${INITS[$SLURM_ARRAY_TASK_ID]}
 
 export RAMP_INIT="${INIT}s"
 export REMESH_J_THRESHOLD=0.5
+export MESH_SIZE=0.000012m
+export TIME_STEP=0.05ms
 
 # Nutils / MKL
 export NUTILS_MATRIX=mkl
@@ -46,6 +48,8 @@ echo "======================================"
 echo "Array job      : $SLURM_ARRAY_JOB_ID"
 echo "Array task     : $SLURM_ARRAY_TASK_ID"
 echo "Ramp-up        : $RAMP_INIT"
+echo "Mesh size      : $MESH_SIZE"
+echo "Timestep       : $TIME_STEP"
 echo "Threshold      : $REMESH_J_THRESHOLD"
 echo "Working dir    : $RUN_DIR"
 echo "CPUs           : $SLURM_CPUS_PER_TASK"
