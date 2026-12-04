@@ -17,7 +17,7 @@ module load imkl/2025.1.0
 module load libGLU/9.0.2-GCCcore-11.3.0
 source ~/myenv/bin/activate
 
-BASE=/scratch-shared/20236379/Gao
+BASE=/scratch-shared/20236379/validation
 
 INITS=(0.0075 0.005)
 INIT=${INITS[$SLURM_ARRAY_TASK_ID]}
