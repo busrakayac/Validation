@@ -5,8 +5,8 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=120:00:00
-#SBATCH --mem=64G
+#SBATCH --time=60:00:00
+#SBATCH --mem=32G
 #SBATCH --partition=tue.default.q
 #SBATCH --array=0-1%2
 
