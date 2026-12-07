@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=remesh_test
+#SBATCH --job-name=test_2_pp
 #SBATCH --output=remesh_test_output_%j.txt
 #SBATCH --error=remesh_test_error_%j.txt
 #SBATCH --nodes=1
@@ -18,7 +18,7 @@ source ~/myenv/bin/activate
 
 BASE=/scratch-shared/20236379/validation
 
-export RAMP_INIT=0.005s
+export RAMP_INIT=0.01s
 export REMESH_J_THRESHOLD=0.5
 export MESH_SIZE=0.000012m
 export TIME_STEP=0.05ms
