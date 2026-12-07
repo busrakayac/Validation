@@ -69,7 +69,7 @@ def _snap_small(v, scale, rel=1e-12):
 #Generates a new Gmsh geometry file (.geo) for the fluid domain only, using the current deformed particle boundary and writes the mesh generation instructions.
 #The current particle boundary is represented using quadratic Bézier curves: B(s)=(1-s)^2 P_0 + 2(1-s)s P_c +s^2 P_1
 #It preserves the quadratic representation of the deformed particle boundary.
-def write_fluid_remesh_geo(boundary_xy_m, domain, filename, bezier_edges=None):
+def write_fluid_remesh_geo(boundary_xy_m, domain, filename, bezier_edges=None, algorithm=5):
     boundary_xy_m = numpy.asarray(boundary_xy_m, dtype=float)
 
     L = float(domain.channel_length / 'm')
@@ -149,10 +149,14 @@ def write_fluid_remesh_geo(boundary_xy_m, domain, filename, bezier_edges=None):
         f.write('Mesh.MeshSizeFromPoints = 0;\n')
         f.write('Mesh.MeshSizeFromCurvature = 0;\n')
         f.write('Mesh.MeshSizeExtendFromBoundary = 0;\n')
-        f.write('Mesh.Algorithm = 6;\n')
+        f.write(f'Mesh.Algorithm = {algorithm};\n')
         f.write('Mesh.Smoothing = 30;\n')
         f.write('Mesh.Optimize = 0;\n')
         f.write('Mesh.OptimizeNetgen = 0;\n\n')
+        if algorithm == 5:
+            f.write('Mesh.HighOrderOptimize = 2;\n')
+            f.write('Mesh.HighOrderFixBoundaryNodes = 1;\n')
+            f.write('Mesh.HighOrderThresholdMin = 0.3;\n')
 
         # Exponential refinement around the particle
         f.write('Field[1] = Distance;\n')
@@ -352,7 +356,7 @@ def remesh_fluid(current_t_s, xb_current_m, domain, ns, solid, fluid, dynamic, a
     write_fluid_remesh_geo(xb_ordered, domain, geo_file, bezier_edges=solid_p2_edges) #creates a Gmsh geometry file using the complete quadratic boundary information stored in solid_p2_edges
 
     fluid_space_name = f'Xfluid{remesh_index}'
-    msh_file = geo_file.with_suffix('.msh')
+    msh_file = _generate_conforming_fluid_mesh(xb_ordered, solid_p2_edges, domain, geo_file)
 
     subprocess.run(['gmsh', str(geo_file), '-2', '-order', '2','-format', 'msh2', '-o', str(msh_file)], check=True)
 
@@ -1613,7 +1617,7 @@ class Dynamic:
 
     #timestep: Time = Time('0.05ms') # simulation time step size
     timestep: Time = Time(os.environ.get('TIME_STEP', '0.05ms'))
-    endtime: Time = Time('4s') # total duration of the simulation
+    endtime: Time = Time('0.1s') # total duration of the simulation
     #init: Time = Time('.1s') # duration of the ramp-up phase
     init: Time = Time(os.environ.get('RAMP_INIT', '0.01s'))
     window: Time = Time('1s') # sliding window length for time series plots
@@ -1938,7 +1942,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
 
     # Also allow a time-interval-based fallback trigger (set to None to disable).
     # Set to a small value for an early forced remesh to test the procedure before the mesh actually degrades. Once validated, set back to None.
-    remesh_interval_s  = None  # first remesh forced at t=0.0001 s for testing
+    remesh_interval_s  = 0.02  # first remesh forced at t=0.0001 s for testing
     next_remesh_time_s = remesh_interval_s if remesh_interval_s else float('inf')
 
     # Track whether we have remeshed (changes which Newmark keys exist)
