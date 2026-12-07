@@ -5,8 +5,8 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=06:00:00
-#SBATCH --mem=32G
+#SBATCH --time=120:00:00
+#SBATCH --mem=64G
 #SBATCH --partition=tue.default.q
 
 module purge
