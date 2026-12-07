@@ -22,7 +22,7 @@ def particle_shape_from_boundary(xb_m):
     pts = pts[numpy.isfinite(pts).all(axis=1)]
 
     if pts.shape[0] < 3:
-        return numpy.nan, numpy.nan, numpy.nan, numpy.nan
+        return numpy.nan, numpy.nan, numpy.nan, numpy.nan, numpy.nan
 
     center = pts.mean(axis=0)
     q = pts - center
@@ -40,7 +40,7 @@ def particle_shape_from_boundary(xb_m):
     if B_particle_m > L_particle_m:
         L_particle_m, B_particle_m = B_particle_m, L_particle_m
         orientation_rad += numpy.pi / 2
-        orientation_rad = (orientation_rad + numpy.pi/2) % numpy.pi - numpy.pi/2
+    orientation_rad = (orientation_rad + numpy.pi/2) % numpy.pi - numpy.pi/2
 
     deformation_index = (
         (L_particle_m - B_particle_m) / (L_particle_m + B_particle_m)
@@ -49,7 +49,18 @@ def particle_shape_from_boundary(xb_m):
     aspect_ratio = B_particle_m / L_particle_m
 
     return L_particle_m, B_particle_m, deformation_index, aspect_ratio, orientation_rad
-
+    
+def solid_diagnostics(integrals, args):
+    A0, A, m1, m2, J2, F1, F2 = function.eval(integrals, arguments=args)
+    center = m1 / A
+    M = m2 / A - numpy.outer(center, center)
+    eigvals, eigvecs = numpy.linalg.eigh(M)
+    omega = numpy.sqrt(eigvals[0] / eigvals[1])
+    theta = (numpy.arctan2(eigvecs[1, 1], eigvecs[0, 1]) + numpy.pi/2) % numpy.pi - numpy.pi/2
+    area_change = 100 * (A/A0 - 1)
+    J_rms = 100 * numpy.sqrt(J2/A0)
+    F_rms = numpy.sqrt(max(0., F2/A0 - numpy.sum((F1/A0)**2)))
+    return omega, theta, area_change, J_rms, F_rms
 #Vector dot product: a.b = a1b1 + a2b2.
 #The function explicitly computes the scalar product while preserving dimensional consistency.
 def _dot2(a, b):
@@ -1837,9 +1848,9 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
         log.info(f'Ramp-up duration: {dynamic.init}')
 
     if fluid:
-        log.info('Re:', fluid.reynolds(domain.cylinder_radius))
+        log.info('Re (Gao):', fluid.reynolds(2 * domain.cylinder_radius))
         if solid:
-            log.info('Ca_e:', fluid.velocity * fluid.viscosity / (solid.shear_modulus *  domain.cylinder_radius))
+            log.info('G (Gao):', fluid.velocity * fluid.viscosity / (2 * solid.shear_modulus * domain.cylinder_radius))
             #log.info('Ae:', solid.young() / fluid.density / fluid.velocity**2)
             log.info('β:',  solid.density / fluid.density)
 
@@ -2046,21 +2057,24 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
 
     # Also allow a time-interval-based fallback trigger (set to None to disable).
     # Set to a small value for an early forced remesh to test the procedure before the mesh actually degrades. Once validated, set back to None.
-    remesh_interval_s  = 0.02  # first remesh forced at t=0.0001 s for testing
+    remesh_interval_s  = None  # first remesh forced at t=0.0001 s for testing
     next_remesh_time_s = remesh_interval_s if remesh_interval_s else float('inf')
 
     # Track whether we have remeshed (changes which Newmark keys exist)
     has_remeshed = False
 
     particle_csv = Path('trial.csv')
-    particle_csv.write_text('time_s,time_nd,step,L_particle,B_particle,deformation_index,omega,theta_rad,theta_over_pi\n')
+    particle_csv.write_text('time_s,time_nd,step,L_particle,B_particle,deformation_index,omega,theta_rad,theta_over_pi,omega_moment,theta_moment,area_change_pct,J_rms_pct,F_rms\n')
     epsdot_s = float((fluid.velocity / (2 * domain.cylinder_radius)) / '1/s')
+    R = domain.cylinder_radius
+    solid_diag_integrals = [topo['solid'].integral(expr @ ns, degree=8) / R**power for expr, power in [('dVref', 2), ('J dVref', 2), ('x_i J dVref', 3), ('x_i x_j J dVref', 4), ('(J - 1)^2 dVref', 2), ('F_ij dVref', 2), ('F_ij F_ij dVref', 2)]]
 
     xb_initial = function.eval(x_bbz, arguments=args) / 'm'
     L0, B0, D0, omega0, theta0 = particle_shape_from_boundary(xb_initial)
+    diag0 = solid_diagnostics(solid_diag_integrals, args)
     
     with particle_csv.open('a') as f:
-        f.write(f'{0.0:.12e},{0.0:.12e},{0},{L0:.12e},{B0:.12e},{D0:.12e},{omega0:.12e},{theta0:.12e},{theta0/numpy.pi:.12e}\n')
+        f.write(f'{0.0:.12e},{0.0:.12e},{0},{L0:.12e},{B0:.12e},{D0:.12e},{omega0:.12e},{theta0:.12e},{theta0/numpy.pi:.12e},' + ','.join(f'{v:.12e}' for v in diag0) + '\n')
         
 #Time integration and solve_________________________________________________________________________________________________________________________________________________________________________________________________
     
@@ -2337,12 +2351,16 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
         
         time_nd = epsdot_s * current_t_s
         theta_over_pi = orientation_rad 
+        
+
         if istep % 10 == 0:
+            diag = solid_diagnostics(solid_diag_integrals, args)
             with particle_csv.open('a') as f:
                 f.write(
                     f'{current_t_s:.12e},{time_nd:.12e},{istep},'
                     f'{L_particle_m:.12e},{B_particle_m:.12e},{deformation_index:.12e},'
-                    f'{aspect_ratio:.12e},{orientation_rad:.12e},{theta_over_pi:.12e}\n'
+                    f'{aspect_ratio:.12e},{orientation_rad:.12e},{theta_over_pi:.12e},'
+                    + ','.join(f'{v:.12e}' for v in diag) + '\n'
                 )
         
         # ------------------------------------------------------------
