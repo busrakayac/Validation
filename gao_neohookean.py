@@ -172,7 +172,108 @@ def write_fluid_remesh_geo(boundary_xy_m, domain, filename, bezier_edges=None, a
         )
         
         f.write('\nBackground Field = 2;\n')
+def _quadratic_fluid_mesh_quality(mesh):
+    """Minimum P2 mapping determinant over the entire reference triangle."""
+    tri = mesh.get_cells_type('triangle6')
+    if len(tri) == 0:
+        raise ValueError('No quadratic fluid triangles found.')
+    if any(c.dim == 2 and c.type != 'triangle6' for c in mesh.cells):
+        raise ValueError('Unexpected non-quadratic or non-triangular surface elements.')
 
+    x = numpy.asarray(mesh.points[tri, :2], dtype=float) * 1e6  # micrometres
+    x -= x[:, :1, :]
+    u, v = x[:, 1], x[:, 2]
+    dlin = u[:, 0]*v[:, 1] - u[:, 1]*v[:, 0]
+    if not numpy.isfinite(x).all() or not numpy.isfinite(dlin).all() or numpy.any(dlin <= 0):
+        raise ValueError('Nonfinite, degenerate or clockwise corner triangles.')
+def _restore_fluid_interface(mesh, solid_p2_edges, domain):
+    cylinder_id = int(mesh.field_data['cylinder'][0])
+
+    # The generated Gmsh mesh contains quadratic boundary elements of type line3.
+    # Each element contains three nodes, ordered by Gmsh as: [endpoint 0, endpoint 1, midpoint]
+
+    # It first verifies that the number of fluid boundary elements equals the number of solid boundary elements.
+    # Then, for every solid element, it searches for the corresponding fluid element by comparing their endpoints.
+    # Because the two meshes may have different element orientations, the code considers both possible endpoint arrangements.
+    fluid_edge_nodes = []
+    for cells, physical in zip(
+            mesh.cells, mesh.cell_data['gmsh:physical']):
+        if cells.type == 'line3':
+            fluid_edge_nodes.extend(nodes for nodes, group in zip(cells.data, physical) if group == cylinder_id)
+
+    if len(fluid_edge_nodes) != len(solid_p2_edges):
+        raise RuntimeError(
+            f'Cylinder edge count differs: fluid={len(fluid_edge_nodes)}, '
+            f'solid={len(solid_p2_edges)}')
+
+    unused = set(range(len(fluid_edge_nodes)))
+    endpoint_tol = 1e-10 * float(domain.cylinder_radius / 'm')
+
+    for solid_edge in solid_p2_edges:
+        def endpoint_error(j):
+            nodes = fluid_edge_nodes[j]
+            p0, p1 = mesh.points[nodes[:2], :2]
+            return min(
+                max(numpy.linalg.norm(p0 - solid_edge[0]), numpy.linalg.norm(p1 - solid_edge[2])),
+                max(numpy.linalg.norm(p1 - solid_edge[0]), numpy.linalg.norm(p0 - solid_edge[2])))
+
+        j = min(unused, key=endpoint_error)
+        error = endpoint_error(j)
+        if error > endpoint_tol:
+            raise RuntimeError(
+                f'Cannot match fluid edge to solid edge: '
+                f'endpoint error={error:.3e} m')
+        
+        #Correct the fluid boundary midpoint  to ensure that quadratic fluid and solid elements describe exactly the same curved boundary.
+        #Only the fluid boundary midpoint coordinates are modified. The solid mesh is not changed.
+        unused.remove(j)
+        midpoint_node = fluid_edge_nodes[j][2]
+        mesh.points[midpoint_node, :2] = solid_edge[1]
+
+
+def _generate_conforming_fluid_mesh(xb_ordered, solid_p2_edges, domain, geo_file):
+    """Try the two offline-tested mesh configurations before any field transfer."""
+    msh_file = geo_file.with_suffix('.msh')
+    failures = []
+    for algorithm in (5, 6):
+        candidate_geo = geo_file.with_name(f'candidate_algo{algorithm}_{geo_file.name}')
+        candidate_msh = candidate_geo.with_suffix('.msh')
+        log.info(f'[REMESH QUALITY] Trying Gmsh algorithm {algorithm}')
+        try:
+            write_fluid_remesh_geo(xb_ordered, domain, candidate_geo,
+                                  bezier_edges=solid_p2_edges, algorithm=algorithm)
+            candidate_msh.unlink(missing_ok=True)
+            subprocess.run(['gmsh', str(candidate_geo), '-2', '-order', '2',
+                            '-format', 'msh2', '-o', str(candidate_msh)], check=True)
+            try:
+                mesh = meshio.read(candidate_msh)
+            except (Exception, SystemExit) as ex:
+                # Some meshio versions exit on a failed mesh read.
+                raise RuntimeError(f'Cannot read {candidate_msh}: {ex}') from ex
+
+            _restore_fluid_interface(mesh, solid_p2_edges, domain)
+            jmin, qmin, n_invalid, n_low = _quadratic_fluid_mesh_quality(mesh)
+            log.info(f'[REMESH QUALITY] algo={algorithm}, det_min={jmin:.6e} um^2, '
+                     f'normalized_min={qmin:.6e}, invalid={n_invalid}, below_0.1={n_low}')
+
+            if n_invalid or n_low:
+                # Preserve the corrected rejected mesh for offline diagnosis.
+                meshio.write(candidate_msh, mesh, file_format='gmsh22', binary=False)
+                raise RuntimeError(f'Quadratic quality below 0.1: qmin={qmin:.6e}')
+
+        except (RuntimeError, ValueError, OSError, subprocess.CalledProcessError) as ex:
+            failures.append(f'algorithm {algorithm}: {ex}')
+            log.info(f'[REMESH QUALITY] Rejected algorithm {algorithm}: {ex}')
+            continue
+
+        # Only the accepted, corrected mesh is imported into Nutils.
+        meshio.write(msh_file, mesh, file_format='gmsh22', binary=False)
+        candidate_geo.replace(geo_file)
+        candidate_msh.unlink(missing_ok=True)
+        log.info(f'[REMESH QUALITY] Accepted algorithm {algorithm}, qmin={qmin:.6e}')
+        return msh_file
+
+    raise RuntimeError('No acceptable conforming fluid mesh: ' + '; '.join(failures))
 
 def remesh_fluid(current_t_s, xb_current_m, domain, ns, solid, fluid, dynamic, args, topo, fluid_state, remesh_index):
     log.info(f'=== REMESHING FLUID at t={current_t_s:.6f} s ===')
@@ -353,58 +454,10 @@ def remesh_fluid(current_t_s, xb_current_m, domain, ns, solid, fluid, dynamic, a
     # The current deformed solid boundary was extracted in the previous block as a collection of quadratic elements:
     xb_ordered = numpy.array([e[0] for e in solid_p2_edges], dtype=float) #the starting points of these elements
     geo_file   = Path(f'remesh_fluid_{current_t_s:.6f}s.geo')
-    write_fluid_remesh_geo(xb_ordered, domain, geo_file, bezier_edges=solid_p2_edges) #creates a Gmsh geometry file using the complete quadratic boundary information stored in solid_p2_edges
 
     fluid_space_name = f'Xfluid{remesh_index}'
     msh_file = _generate_conforming_fluid_mesh(xb_ordered, solid_p2_edges, domain, geo_file)
 
-    subprocess.run(['gmsh', str(geo_file), '-2', '-order', '2','-format', 'msh2', '-o', str(msh_file)], check=True)
-
-    mesh = meshio.read(msh_file)
-    cylinder_id = int(mesh.field_data['cylinder'][0])
-
-    # The generated Gmsh mesh contains quadratic boundary elements of type line3.
-    # Each element contains three nodes, ordered by Gmsh as: [endpoint 0, endpoint 1, midpoint]
-
-    # It first verifies that the number of fluid boundary elements equals the number of solid boundary elements.
-    # Then, for every solid element, it searches for the corresponding fluid element by comparing their endpoints.
-    # Because the two meshes may have different element orientations, the code considers both possible endpoint arrangements.
-    fluid_edge_nodes = []
-    for cells, physical in zip(
-            mesh.cells, mesh.cell_data['gmsh:physical']):
-        if cells.type == 'line3':
-            fluid_edge_nodes.extend(nodes for nodes, group in zip(cells.data, physical) if group == cylinder_id)
-
-    if len(fluid_edge_nodes) != len(solid_p2_edges):
-        raise RuntimeError(
-            f'Cylinder edge count differs: fluid={len(fluid_edge_nodes)}, '
-            f'solid={len(solid_p2_edges)}')
-
-    unused = set(range(len(fluid_edge_nodes)))
-    endpoint_tol = 1e-10 * float(domain.cylinder_radius / 'm')
-
-    for solid_edge in solid_p2_edges:
-        def endpoint_error(j):
-            nodes = fluid_edge_nodes[j]
-            p0, p1 = mesh.points[nodes[:2], :2]
-            return min(
-                max(numpy.linalg.norm(p0 - solid_edge[0]), numpy.linalg.norm(p1 - solid_edge[2])),
-                max(numpy.linalg.norm(p1 - solid_edge[0]), numpy.linalg.norm(p0 - solid_edge[2])))
-
-        j = min(unused, key=endpoint_error)
-        error = endpoint_error(j)
-        if error > endpoint_tol:
-            raise RuntimeError(
-                f'Cannot match fluid edge to solid edge: '
-                f'endpoint error={error:.3e} m')
-        
-        #Correct the fluid boundary midpoint  to ensure that quadratic fluid and solid elements describe exactly the same curved boundary.
-        #Only the fluid boundary midpoint coordinates are modified. The solid mesh is not changed.
-        unused.remove(j)
-        midpoint_node = fluid_edge_nodes[j][2]
-        mesh.points[midpoint_node, :2] = solid_edge[1]
-
-    meshio.write(msh_file, mesh, file_format='gmsh22', binary=False)
     #The corrected mesh is imported using:
     #- `new_topo`: new fluid topology, including elements and boundary connectivity.
     #- `new_geom_bare`: new fluid reference coordinates, stored as numerical coordinates without explicit physical units.
