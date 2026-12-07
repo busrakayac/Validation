@@ -180,12 +180,63 @@ def _quadratic_fluid_mesh_quality(mesh):
     if any(c.dim == 2 and c.type != 'triangle6' for c in mesh.cells):
         raise ValueError('Unexpected non-quadratic or non-triangular surface elements.')
 
-    x = numpy.asarray(mesh.points[tri, :2], dtype=float) * 1e6  # micrometres
+    x = numpy.asarray(mesh.points[tri, :2], dtype=float) * 1e6
     x -= x[:, :1, :]
     u, v = x[:, 1], x[:, 2]
     dlin = u[:, 0]*v[:, 1] - u[:, 1]*v[:, 0]
+
     if not numpy.isfinite(x).all() or not numpy.isfinite(dlin).all() or numpy.any(dlin <= 0):
         raise ValueError('Nonfinite, degenerate or clockwise corner triangles.')
+
+    def det_at(r, s):
+        l = 1-r-s
+        dr = numpy.array([1-4*l, 4*r-1, 0, 4*(l-r), 4*s, -4*s])
+        ds = numpy.array([1-4*l, 0, 4*s-1, -4*r, 4*r, 4*(l-s)])
+        u, v = x.transpose(0, 2, 1) @ dr, x.transpose(0, 2, 1) @ ds
+        return u[:, 0]*v[:, 1] - u[:, 1]*v[:, 0]
+
+    z = numpy.array([det_at(r, s) for r, s in
+                     [(0, 0), (1, 0), (0, 1), (.5, 0), (0, .5), (.5, .5)]])
+
+    f = z[0]
+    a = 2*(z[1]+f-2*z[3])
+    d = z[1]-f-a
+    c = 2*(z[2]+f-2*z[4])
+    e = z[2]-f-c
+    b = 4*(z[5]-f-.25*(a+c)-.5*(d+e))
+
+    # det(r,s) = a*r**2 + b*r*s + c*s**2 + d*r + e*s + f
+    minimum = numpy.min(z[:3], axis=0)
+
+    def evaluate(r, s, valid):
+        nonlocal minimum
+        value = a*r*r+b*r*s+c*s*s+d*r+e*s+f
+        minimum = numpy.minimum(minimum, numpy.where(valid, value, numpy.inf))
+
+    # Check all edge stationary points and the interior stationary point.
+    with numpy.errstate(divide='ignore', invalid='ignore'):
+        for A, B, edge in [(a, d, 0), (c, e, 1), (a-b+c, b-2*c+d-e, 2)]:
+            t = numpy.divide(-B, 2*A, out=numpy.zeros_like(A), where=A != 0)
+            valid = (A != 0) & (t > 0) & (t < 1)
+
+            if edge == 0:
+                evaluate(t, 0, valid)
+            elif edge == 1:
+                evaluate(0, t, valid)
+            else:
+                evaluate(t, 1-t, valid)
+
+        det = 4*a*c-b*b
+        r = numpy.divide(b*e-2*c*d, det, out=numpy.zeros_like(a), where=det != 0)
+        s = numpy.divide(b*d-2*a*e, det, out=numpy.zeros_like(a), where=det != 0)
+        evaluate(r, s, (det != 0) & (r > 0) & (s > 0) & (r+s < 1))
+
+    ratio = minimum / dlin
+
+    if not numpy.isfinite(minimum).all() or not numpy.isfinite(ratio).all():
+        raise ValueError('Nonfinite quadratic mesh quality.')
+
+    return float(minimum.min()), float(ratio.min()), int(numpy.count_nonzero(minimum <= 0)), int(numpy.count_nonzero(ratio < 0.1))
 def _restore_fluid_interface(mesh, solid_p2_edges, domain):
     cylinder_id = int(mesh.field_data['cylinder'][0])
 
