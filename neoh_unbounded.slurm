@@ -1,11 +1,11 @@
 #!/bin/bash
-#SBATCH --job-name=steady
+#SBATCH --job-name=conv
 #SBATCH --output=output_%j.txt
 #SBATCH --error=error_%j.txt
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=120:00:00
+#SBATCH --time=72:00:00
 #SBATCH --mem=64G
 #SBATCH --partition=tue.default.q
 
@@ -16,7 +16,7 @@ module load imkl/2025.1.0
 module load libGLU/9.0.2-GCCcore-11.3.0
 source ~/myenv/bin/activate
 
-cd /scratch-shared/20236379/Gao
+cd /scratch-shared/20236379/validation
 
 python -c "import nutils; print(nutils.__version__)"
 
@@ -33,4 +33,4 @@ echo "Running from: $(pwd)"
 git rev-parse --short HEAD
 readlink -f gao_optimized.py
 
-srun python -u gao_neohookean.py main 
+srun python -u gao_convergence.py main 
