@@ -1611,9 +1611,9 @@ class Fluid:
 class Dynamic:
     '''Parameters relating to time dependence.'''
 
-    timestep: Time = Time('0.05ms') # simulation time step size
+    timestep: Time = Time('0.01ms') # simulation time step size
     endtime: Time = Time('4s') # total duration of the simulation
-    init: Time = Time('.1s') # duration of the ramp-up phase
+    init: Time = Time('.001s') # duration of the ramp-up phase
     window: Time = Time('1s') # sliding window length for time series plots
     gamma: float = .5
     beta: float = .25
@@ -1940,7 +1940,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
     # Track whether we have remeshed (changes which Newmark keys exist)
     has_remeshed = False
 
-    particle_csv = Path('trial.csv')
+    particle_csv = Path('init_0.001s_dt_0.01ms.csv')
     particle_csv.write_text('time_s,time_nd,step,L_particle,B_particle,deformation_index,omega,theta_rad,theta_over_pi\n')
     epsdot_s = float((fluid.velocity / (2 * domain.cylinder_radius)) / '1/s')
 
