@@ -1268,7 +1268,7 @@ def remesh_fluid(current_t_s, xb_current_m, domain, ns, solid, fluid, dynamic, a
         trial=['u', 'p', 'lamf'],
         test=['utest', 'ptest', 'lamftest']).solve(constrain={
             'u': new_ucons,
-            'p': new_cons['p']}, arguments=projected_args, tol=1e-12)
+            'p': new_cons['p']}, arguments=projected_args, tol=1e-10, maxiter=30)
 
     #Store the corrected fluid solution, newmark history u0 remains unchanged
     up_corrected_args = dict(projected_args)
