@@ -76,12 +76,14 @@ class FSIDiagnostics:
             pred = dict(args)
             masks = {}
             for name in self.res_names:
+                if name not in pred:
+                    pred[name] = np.zeros(function.arguments_for(res)[name].shape)
                 if name in cons:
                     c = np.asarray(cons[name])
                     masks[name] = ~np.isfinite(c)
-                    pred[name] = np.where(masks[name], args[name], c)
+                    pred[name] = np.where(masks[name], pred[name], c)
                 else:
-                    masks[name] = np.ones_like(args[name], dtype=bool)
+                    masks[name] = np.ones_like(pred[name], dtype=bool)
             norms = {}
             for name, value in zip(self.res_names, function.eval(self.res_expr, arguments=pred)):
                 v = np.asarray(value, dtype=float)
