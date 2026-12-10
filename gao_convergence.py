@@ -1,6 +1,7 @@
 from nutils.mesh import gmsh
 from nutils import cli, export, function
 from nutils.solver import System, LinesearchNewton
+from fsi_diagnostics import FSIDiagnostics
 from nutils.SI import Length, Density, Viscosity, Velocity, Time, Pressure, Acceleration
 from nutils.expression_v2 import Namespace
 from collections import defaultdict, deque
@@ -1563,6 +1564,7 @@ def remesh_fluid(current_t_s, xb_current_m, domain, ns, solid, fluid, dynamic, a
         x_field    = ns_f.xm,
         v_field    = new_ns.vm,
         a_field    = new_ns.am,
+        material_acc_field = ns_f.DuDt,
         urel_field = new_ns.urel,
         arel_field = new_ns.arel,
         p_field    = new_ns.p,
@@ -2025,6 +2027,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
         x_field    = ns.x,
         v_field    = ns.v,
         a_field    = ns.a,
+        material_acc_field = ns.DuDt,
         urel_field = ns.urel,
         arel_field = ns.arel,
         p_field    = ns.p,
@@ -2062,6 +2065,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
 
     # Track whether we have remeshed (changes which Newmark keys exist)
     has_remeshed = False
+    diag = FSIDiagnostics()
 
     particle_csv = Path('trial.csv')
     particle_csv.write_text('time_s,time_nd,step,L_particle,B_particle,deformation_index,omega,theta_rad,theta_over_pi,omega_moment,theta_moment,area_change_pct,J_rms_pct,F_rms\n')
@@ -2127,6 +2131,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
 
 
         # Solve nonlinear system
+        diag.before_solve(istep, float(t / 's'), remesh_count, args, cons, res, dfluid_mask, force=has_remeshed and istep == fluid_state['remesh_istep'] + 1)
         try:
             args = system.solve(constrain=cons, arguments=args, tol=1e-9, maxiter=50, method=LinesearchNewton())
             if not has_remeshed and istep <= 10:
@@ -2205,6 +2210,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
         current_t_s = float(t / 's') if dynamic else 0.0
         dt_s = current_t_s - previous_t_s if dynamic else 0.0
         previous_t_s = current_t_s
+        diag.accelerations(istep, current_t_s, remesh_count, 'converged', args, solid_bezier, fluid_bezier, ns, fluid_state, Jf, Js)
 
         # Diagnostics after successful solve
         if fluid:
@@ -2322,6 +2328,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
 
                 # Re-evaluate Jf on the fresh mesh
                 Jf = function.eval(Jfluid_bz, arguments=args)
+                diag.accelerations(istep, current_t_s, remesh_count, 'post_remesh', args, solid_bezier, fluid_bezier, ns, fluid_state, Jf, Js)
 
                 # Capture new-mesh state for diagnostics using the freshly
                 # rebuilt x_bz/u_bz/p_bz (already correct on the new mesh).
