@@ -30,6 +30,7 @@ export MESH_SIZE=0.000012m
 export TIME_STEP="${DT}ms"
 export RAMP_INIT="${INIT}s"
 export REMESH_J_THRESHOLD=0.5
+export END_TIME=0.4s
 
 # Diagnostics
 export DIAG_RES_EVERY=100
