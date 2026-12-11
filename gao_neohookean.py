@@ -164,10 +164,10 @@ def write_fluid_remesh_geo(boundary_xy_m, domain, filename, bezier_edges=None, a
         f.write('Mesh.Smoothing = 30;\n')
         f.write('Mesh.Optimize = 0;\n')
         f.write('Mesh.OptimizeNetgen = 0;\n\n')
-        if algorithm == 5:
-            f.write('Mesh.HighOrderOptimize = 2;\n')
-            f.write('Mesh.HighOrderFixBoundaryNodes = 1;\n')
-            f.write('Mesh.HighOrderThresholdMin = 0.3;\n')
+        
+        f.write('Mesh.HighOrderOptimize = 2;\n')
+        f.write('Mesh.HighOrderFixBoundaryNodes = 1;\n')
+        f.write('Mesh.HighOrderThresholdMin = 0.3;\n')
 
         # Exponential refinement around the particle
         f.write('Field[1] = Distance;\n')
@@ -183,7 +183,7 @@ def write_fluid_remesh_geo(boundary_xy_m, domain, filename, bezier_edges=None, a
         )
         
         f.write('\nBackground Field = 2;\n')
-def _quadratic_fluid_mesh_quality(mesh):
+def _quadratic_fluid_mesh_quality(mesh, return_elements=False):
     """Minimum P2 mapping determinant over the entire reference triangle."""
     tri = mesh.get_cells_type('triangle6')
     if len(tri) == 0:
@@ -246,6 +246,8 @@ def _quadratic_fluid_mesh_quality(mesh):
 
     if not numpy.isfinite(minimum).all() or not numpy.isfinite(ratio).all():
         raise ValueError('Nonfinite quadratic mesh quality.')
+    if return_elements:
+        return minimum, ratio
 
     return float(minimum.min()), float(ratio.min()), int(numpy.count_nonzero(minimum <= 0)), int(numpy.count_nonzero(ratio < 0.1))
 def _restore_fluid_interface(mesh, solid_p2_edges, domain):
@@ -291,7 +293,56 @@ def _restore_fluid_interface(mesh, solid_p2_edges, domain):
         unused.remove(j)
         midpoint_node = fluid_edge_nodes[j][2]
         mesh.points[midpoint_node, :2] = solid_edge[1]
+        
+def _repair_quadratic_fluid_mesh(mesh, qtarget=0.15, maxiter=10):
+    tri = mesh.get_cells_type('triangle6')
+    boundary = set(mesh.get_cells_type('line3').ravel())
+    _, ratio = _quadratic_fluid_mesh_quality(mesh, return_elements=True)
 
+    for _ in range(maxiter):
+        if ratio.min() >= qtarget:
+            break
+
+        worst = tri[numpy.argmin(ratio)]
+        vertices = [v for v in worst[:3] if v not in boundary]
+        best_q, best_points = ratio.min(), mesh.points.copy()
+
+        for v in vertices:
+            original = mesh.points.copy()
+            patch = tri[numpy.any(tri[:, :3] == v, axis=1)]
+            h = numpy.mean(numpy.linalg.norm(original[patch[:, :3], :2] - original[v, :2], axis=2))
+
+            mids = set()
+            for t in patch:
+                for a, b, m in [(t[0], t[1], t[3]), (t[1], t[2], t[4]), (t[2], t[0], t[5])]:
+                    if v in (a, b) and m not in boundary:
+                        mids.add(m)
+
+            for scale in (0.1, 0.2, 0.3, 0.5):
+                for theta in numpy.linspace(0, 2*numpy.pi, 16, endpoint=False):
+                    mesh.points[:] = original
+                    delta = scale*h*numpy.array([numpy.cos(theta), numpy.sin(theta)])
+                    mesh.points[v, :2] += delta
+                    mesh.points[list(mids), :2] += 0.5*delta
+
+                    try:
+                        _, qtrial = _quadratic_fluid_mesh_quality(mesh, return_elements=True)
+                    except ValueError:
+                        continue
+
+                    if qtrial.min() > best_q:
+                        best_q, best_points = qtrial.min(), mesh.points.copy()
+
+            mesh.points[:] = original
+
+        mesh.points[:] = best_points
+
+        if best_q <= ratio.min() + 1e-10:
+            break
+
+        _, ratio = _quadratic_fluid_mesh_quality(mesh, return_elements=True)
+
+    return mesh
 
 def _generate_conforming_fluid_mesh(xb_ordered, solid_p2_edges, domain, geo_file):
     """Try the two offline-tested mesh configurations before any field transfer."""
@@ -317,7 +368,10 @@ def _generate_conforming_fluid_mesh(xb_ordered, solid_p2_edges, domain, geo_file
             jmin, qmin, n_invalid, n_low = _quadratic_fluid_mesh_quality(mesh)
             log.info(f'[REMESH QUALITY] algo={algorithm}, det_min={jmin:.6e} um^2, '
                      f'normalized_min={qmin:.6e}, invalid={n_invalid}, below_0.1={n_low}')
-
+            if n_invalid or n_low:
+                mesh = _repair_quadratic_fluid_mesh(mesh, qtarget=0.15)
+                jmin, qmin, n_invalid, n_low = _quadratic_fluid_mesh_quality(mesh)
+                log.info(f'[LOCAL REPAIR] det_min={jmin:.6e}, qmin={qmin:.6e}, invalid={n_invalid}, below_0.1={n_low}')
             if n_invalid or n_low:
                 # Preserve the corrected rejected mesh for offline diagnosis.
                 meshio.write(candidate_msh, mesh, file_format='gmsh22', binary=False)
