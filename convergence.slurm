@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=conv
+#SBATCH --job-name=conv2
 #SBATCH --output=output_%A_%a.txt
 #SBATCH --error=error_%A_%a.txt
 #SBATCH --nodes=1
@@ -19,9 +19,9 @@ source ~/myenv/bin/activate
 
 BASE=/scratch-shared/20236379/validation
 
-H_M=(0.000027 0.000018 0.000012 0.000012)
-DT_MS=(0.05 0.05 0.2 0.1) 
-CASE_NAMES=(convergence_m1 convergence_m2 convergence_t1 convergence_t2)
+H_M=(0.000008 0.000005333 0.000012 0.000012)
+DT_MS=(0.05 0.05 0.025 0.0125)
+CASE_NAMES=(convergence_m4 convergence_m5 convergence_t4 convergence_t5)
 
 IDX=${SLURM_ARRAY_TASK_ID}
 INIT=0.005
