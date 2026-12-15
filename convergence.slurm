@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=init_diagnostics
+#SBATCH --job-name=conv
 #SBATCH --output=diagnostics_output_%A_%a.txt
 #SBATCH --error=diagnostics_error_%A_%a.txt
 #SBATCH --nodes=1
@@ -8,7 +8,7 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=32G
 #SBATCH --partition=tue.default.q
-#SBATCH --array=0-2%3
+#SBATCH --array=0-3%4
 
 module purge
 module load Umbrella/2024
@@ -19,8 +19,8 @@ source ~/myenv/bin/activate
 
 BASE=/scratch-shared/20236379/validation
 
-INIT_S=(0.0025 0.001 0.001)
-DT_MS=(0.05 0.05 0.025)
+MESH_SIZE=(0.000027 0.000018 0.000012 0.000012)
+DT_MS=(0.05 0.05 0.2 0.1) 
 
 IDX=${SLURM_ARRAY_TASK_ID}
 INIT=${INIT_S[$IDX]}
@@ -70,4 +70,4 @@ readlink -f gao_convergence.py
 
 cd "$RUN_DIR"
 
-srun python -u "$BASE/gao_convergence.py" main
+srun python -u "$BASE/gao_neohookean.py" main
