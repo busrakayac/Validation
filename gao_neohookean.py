@@ -1788,7 +1788,7 @@ class Dynamic:
     timestep: Time = Time(os.environ.get('TIME_STEP', '0.05ms'))
     endtime: Time = Time('5s') # total duration of the simulation
     #init: Time = Time('.1s') # duration of the ramp-up phase
-    init: Time = Time(os.environ.get('RAMP_INIT', '0.01s'))
+    init: Time = Time(os.environ.get('RAMP_INIT', '0.005s'))
     window: Time = Time('1s') # sliding window length for time series plots
     gamma: float = .5
     beta: float = .25
