@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=conv
-#SBATCH --output=diagnostics_output_%A_%a.txt
-#SBATCH --error=diagnostics_error_%A_%a.txt
+#SBATCH --output=output_%A_%a.txt
+#SBATCH --error=error_%A_%a.txt
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
@@ -21,6 +21,7 @@ BASE=/scratch-shared/20236379/validation
 
 MESH_SIZE=(0.000027 0.000018 0.000012 0.000012)
 DT_MS=(0.05 0.05 0.2 0.1) 
+CASE_NAMES=(convergence_m1 convergence_m2 convergence_t1 convergence_t2)
 
 IDX=${SLURM_ARRAY_TASK_ID}
 INIT=${INIT_S[$IDX]}
@@ -45,7 +46,7 @@ export OPENBLAS_NUM_THREADS=16
 export NUMEXPR_NUM_THREADS=16
 
 # Separate directory for each simulation
-RUN_DIR=${BASE}/runs/init_${INIT}s_h12um_dt${DT}ms_job${SLURM_ARRAY_JOB_ID}
+RUN_DIR=${BASE}/runs/${CASE_NAMES[$IDX]}
 
 mkdir -p "$RUN_DIR"
 cd "$RUN_DIR"
