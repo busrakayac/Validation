@@ -8,7 +8,7 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=32G
 #SBATCH --partition=tue.default.q
-#SBATCH --array=0-3%4
+#SBATCH --array=0%1
 
 module purge
 module load Umbrella/2024
