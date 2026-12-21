@@ -17,7 +17,7 @@ module load imkl/2025.1.0
 module load libGLU/9.0.2-GCCcore-11.3.0
 source ~/myenv/bin/activate
 
-BASE=/scratch-shared/20236379/validation/convergence
+BASE=/scratch-shared/20236379/validation
 
 H_M=(0.000008 0.000008 0.000008 0.000008 0.000008)
 DT_MS=(0.2 0.1 0.05 0.025 0.0125)
