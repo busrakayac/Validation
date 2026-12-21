@@ -8,7 +8,7 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=32G
 #SBATCH --partition=tue.default.q
-#SBATCH --array=0%1
+#SBATCH --array=0-4%5
 
 module purge
 module load Umbrella/2024
@@ -19,9 +19,9 @@ source ~/myenv/bin/activate
 
 BASE=/scratch-shared/20236379/validation
 
-H_M=(0.000012)
-DT_MS=(0.05)
-CASE_NAMES=(convergence_m3)
+H_M=(0.000008 0.000008 0.000008 0.000008 0.000008)
+DT_MS=(0.2 0.1 0.05 0.025 0.0125)
+CASE_NAMES=(convergence_h8_t1 convergence_h8_t2 convergence_h8_t3 convergence_h8_t4 convergence_h8_t5)
 
 IDX=${SLURM_ARRAY_TASK_ID}
 INIT=0.005
