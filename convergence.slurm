@@ -1,14 +1,14 @@
 #!/bin/bash
-#SBATCH --job-name=conv3
+#SBATCH --job-name=valid
 #SBATCH --output=output_%A_%a.txt
 #SBATCH --error=error_%A_%a.txt
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=48:00:00
+#SBATCH --time=120:00:00
 #SBATCH --mem=32G
 #SBATCH --partition=tue.default.q
-#SBATCH --array=0-4%5
+#SBATCH --array=0%1
 
 module purge
 module load Umbrella/2024
@@ -19,9 +19,9 @@ source ~/myenv/bin/activate
 
 BASE=/scratch-shared/20236379/validation
 
-H_M=(0.000008 0.000008 0.000008 0.000008 0.000008)
-DT_MS=(0.2 0.1 0.05 0.025 0.0125)
-CASE_NAMES=(convergence_h8_t1 convergence_h8_t2 convergence_h8_t3 convergence_h8_t4 convergence_h8_t5)
+H_M=(0.000008)
+DT_MS=(0.025)
+CASE_NAMES=(validation)
 
 IDX=${SLURM_ARRAY_TASK_ID}
 INIT=0.005
@@ -31,7 +31,7 @@ export MESH_SIZE="${H_M[$IDX]}m"
 export TIME_STEP="${DT}ms"
 export RAMP_INIT="${INIT}s"
 export REMESH_J_THRESHOLD=0.5
-export END_TIME=0.4s
+export END_TIME=5s
 
 # Diagnostics
 export DIAG_RES_EVERY=100
